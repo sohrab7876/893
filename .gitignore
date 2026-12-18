@@ -1,0 +1,33 @@
+# Batch Video Studio - Git Ignore
+
+# Build artifacts
+dist/
+build/
+*.spec
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Project files (may contain sensitive paths)
+*.bvsproj
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# PyInstaller
+*.manifest

@@ -1,0 +1,118 @@
+name: Build Windows application
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip wheel setuptools
+          pip install -r requirements.txt pyinstaller
+
+      - name: Run backend tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build with PyInstaller (safe exclusions)
+        shell: pwsh
+        run: >-
+          pyinstaller --noconfirm --clean --windowed
+          --name BatchVideoStudio
+          --onedir
+          --exclude-module tkinter
+          --exclude-module matplotlib
+          --exclude-module unittest
+          --exclude-module curses
+          --exclude-module sqlite3
+          --exclude-module PyQt5
+          --exclude-module PyQt6
+          --exclude-module PySide6.QtQml
+          --exclude-module PySide6.QtQuick
+          --exclude-module PySide6.QtWebEngine
+          --exclude-module PySide6.QtWebEngineCore
+          --exclude-module PySide6.QtMultimedia
+          --exclude-module PySide6.QtMultimediaWidgets
+          --exclude-module PySide6.QtOpenGL
+          --exclude-module PySide6.QtPrintSupport
+          --exclude-module PySide6.QtStateMachine
+          --exclude-module PySide6.QtTest
+          --exclude-module PySide6.QtXml
+          --exclude-module PySide6.QtSvgWidgets
+          --exclude-module cv2.dnn
+          --exclude-module cv2.gapi
+          --exclude-module cv2.ml
+          --exclude-module cv2.wechat_qrcode
+          --exclude-module cv2.fisheye
+          --exclude-module cv2.ovis
+          --exclude-module cv2.bgsegm
+          --hidden-import PySide6
+          --hidden-import PySide6.QtCore
+          --hidden-import PySide6.QtGui
+          --hidden-import PySide6.QtWidgets
+          --hidden-import PySide6.QtSvg
+          --hidden-import PySide6.QtNetwork
+          --hidden-import cv2
+          --hidden-import cv2.cuda
+          --hidden-import numpy
+          --hidden-import numpy.core._dtype_ctypes
+          --hidden-import secrets
+          --collect-all imageio_ffmpeg
+          main.py
+
+      - name: Copy bundled FFmpeg
+        shell: pwsh
+        run: |
+          $ffmpegSrc = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          New-Item -ItemType Directory -Path "dist/BatchVideoStudio/ffmpeg" -Force | Out-Null
+          Copy-Item $ffmpegSrc "dist/BatchVideoStudio/ffmpeg/ffmpeg.exe" -Force
+
+      - name: Report package size
+        shell: pwsh
+        run: |
+          $total = (Get-ChildItem -Recurse "dist/BatchVideoStudio" -File | Measure-Object -Property Length -Sum).Sum / 1MB
+          Write-Host "Total size: $([math]::Round($total, 1)) MB"
+          Write-Host "--- Top 20 largest files ---"
+          Get-ChildItem -Recurse "dist/BatchVideoStudio" -File | Sort-Object Length -Descending | Select-Object -First 20 | ForEach-Object {
+            Write-Host "$([math]::Round($_.Length / 1MB, 1)) MB  $($_.Name)"
+          }
+
+      - name: Package application
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/BatchVideoStudio/*" -DestinationPath "dist/BatchVideoStudio-Windows.zip" -Force
+          $zipSize = [math]::Round((Get-Item 'dist/BatchVideoStudio-Windows.zip').Length / 1MB, 1)
+          Write-Host "Package size: ${zipSize} MB"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BatchVideoStudio-Windows
+          path: dist/BatchVideoStudio-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release for version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/BatchVideoStudio-Windows.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false
